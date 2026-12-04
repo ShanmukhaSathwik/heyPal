@@ -108,7 +108,7 @@ To repeat the main experiments, the scripts are `scripts/train_baseline.py`, `sc
 
 ## Known limitations
 
-- **Emotion on new voices is the weak point.** 12 of 32 on our own recordings (angry 0 of 8, read as happy; sad often read as neutral). Accents outside the training data, including Indian English, are likely to do worse. The next step is retraining on consented student recordings.
+- **Emotion on new voices is the weak point.** 12 of 32 on our own recordings (angry 0 of 8, read as happy; sad often read as neutral). We have not tested accents outside the training data. The next step is retraining on consented student recordings.
 - **The crisis check is a keyword list.** It will miss anything not on the list. There is also no age check, no break reminders, no clinician review and no handoff to a human.
 - **No login.** The memory page identifies a user by the `?user=` name in the address, so anyone with access to the page can see that user's facts. It is meant for localhost only. A deleted fact's text can stay in older log lines until "Delete all" is used.
 - **Voice is slow.** Median 25 s per turn, most of it CSM-1B. Barge-in settings are untuned starting values.
