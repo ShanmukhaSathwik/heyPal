@@ -1,0 +1,252 @@
+# gpu_config.yaml - settings for the GPU demo build of the emotion voice agent.
+#
+# How it works:
+#   - `base:` holds the settings every preset shares.
+#   - `presets:` holds one block per machine type. Each preset lists only what
+#     differs from base. gpu/device.py deep-merges base + the chosen preset.
+#
+# Choosing a preset (first match wins):
+#   1. --preset NAME on the command line (or load_config("NAME") in code)
+#   2. the AGENT_PRESET environment variable
+#   3. smoke_cpu
+#
+# Relative paths below are relative to Code/ (the folder that holds gpu/ and scripts/).
+# Paths under gpu/outputs/ go to $GPU_OUTPUTS_DIR instead when that variable is set (device.code_path);
+# unset (the GPU machine), they stay in gpu/outputs/.
+
+base:
+  seed: 42             # one random seed for python, numpy and torch, so runs repeat
+  sample_rate: 16000   # audio sample rate in Hz; every model in the pipeline expects 16 kHz
+
+  # The "brain": MoodManager, which turns per-turn emotion scores into a stable mood.
+  brain:
+    tau_conf: 0.64     # abstain below this top-1 confidence. Rule B on T3 run gpu_24gb_20261112_1500 VALIDATION only: max val accuracy with val coverage >= 0.85 (val 766/900 kept, acc 0.837; scripts/abstain_curve_t3.py -> results/metrics/abstain_curve_t3.csv)
+    gamma: 0.7         # smoothing: how much of the previous mood score carries into the next turn (0 = none, 1 = never changes)
+    threshold: 0.5     # mood score above which a turn counts as distressed
+    persistence: 2     # distressed turns in a row needed before the agent switches to an empathetic mode
+    check_in_after: 2  # abstained turns in a row (while not in the default mood) before the agent asks how the user feels
+
+  # Text generation settings for the language model (the part that writes the reply).
+  llm:
+    max_new_tokens: 150  # longest reply the model may write, in tokens (about 100 words); replies are meant to be 1-3 sentences
+    temperature: 0.7     # randomness of word choice: lower = more predictable, higher = more varied
+    top_p: 0.9           # only sample from the most likely words that together cover 90% of the probability
+    thinking: false      # turn off the model's hidden "thinking" step, which adds delay a live voice reply cannot afford
+    history_turns: 6     # earlier exchanges (one user turn + one agent reply each) sent along with the new turn
+    fallback: ["gemini", "template"]  # if the main backend fails, try these in order; the fixed template reply always works
+    allow_fallback: true # set false for evaluation runs, so one pinned model answers every turn (a failure stops the run instead)
+    extract_max_new_tokens: 60  # longest answer when the model extracts a fact to remember (one short sentence or NONE)
+
+  # Speech recognition (turns the user's audio into text).
+  asr:
+    language: "en"     # transcribe as English; skips language detection
+    silence_dbfs: -45        # a 25 ms frame counts as speech only if its loudness (RMS) is above this level (0 = loudest possible)
+    min_speech_seconds: 0.3  # a turn with less speech than this is skipped as silence and never sent to Whisper
+
+  # Voice activity detection: hands-free turns (gpu/vad_turns.py, Silero VAD on the CPU; live_agent_gpu.py --vad).
+  # Silero scores each 32 ms window (512 samples at 16 kHz) with a speech probability; times below are rounded up
+  # to whole windows. A preset can override any of these like any other block.
+  vad:
+    threshold: 0.5           # a window counts as speech at or above this probability
+    neg_threshold: 0.35      # ... and as silence below this one (Silero's own default: threshold - 0.15); in between it is neither
+    silence_ms: 3000         # this much silence after speech ends the turn; 3000 ms so pauses while thinking don't end a turn
+    min_speech_ms: 300       # speech shorter than this (a cough, a click) never starts a turn
+    max_turn_seconds: 60     # a turn is force-ended at this length and flagged as capped
+    preroll_ms: 300          # audio kept from just before speech starts (and just after it ends), so no word is clipped
+    # Stricter rules used only while the agent's own voice is playing (barge-in, gpu/server.py), so echo of that
+    # voice, a cough or an "mm-hm" does not interrupt it. They change only how a turn STARTS; once you are talking,
+    # silence_ms and max_turn_seconds above decide when the turn ends. Starting values, to be tuned by ear.
+    barge_in:
+      threshold: 0.8         # a window counts as speech only at or above this probability (normal: 0.5 above)
+      min_speech_ms: 500     # this much speech before the agent is interrupted (normal: 300 above)
+      max_gap_ms: 200        # a gap of this much non-speech before min_speech_ms is reached starts the count over
+
+  # Localhost WebSocket server for the live conversation (gpu/server.py; step 4 of the web plan).
+  # Loopback only: gpu/server.py refuses any other host unless it is started with --allow-remote.
+  server:
+    host: 127.0.0.1          # this computer only; --host overrides
+    port: 8765               # not 8000 (Chroma's server default); --port overrides
+    # Barge-in and turn timeout (step 7). Every key is required.
+    barge_in: true                  # talk while the agent speaks to interrupt it (vad.barge_in rules); false = the mic is ignored while it speaks, as before
+    turn_timeout_seconds: 90        # a turn still running this long after you stopped talking is cancelled (error turn_timeout); the session listens again
+    stub_turn_timeout_seconds: 20   # the same for server.py --stub (its turns take about a second)
+    stuck_grace_seconds: 30         # after a cancel the worker has this long to stop; if it does not, the server reports agent_stuck and must be restarted
+    playback_report_wait_ms: 500    # after an interruption, how long to wait for the browser to say how much of the reply it had played
+
+  # Speech emotion recognition (guesses the emotion from how the user sounds).
+  ser:
+    max_seconds: 20    # longer audio is cut to its LAST this-many seconds (the most recent speech) to protect GPU memory; the transcript still covers the whole turn
+    # Fine-tuned T3 model (gpu/finetune_ser.py run gpu_24gb_20261112_1500, best epoch). Under $GPU_OUTPUTS_DIR when set.
+    # If missing or it fails to load, the agent falls back to ser.model (pretrained) with a warning.
+    checkpoint: "gpu/outputs/ser_finetune/gpu_24gb_20261112_1500/best"
+
+  # Text-to-speech (the agent's voice; gpu/tts_gpu.py).
+  tts:
+    out_sample_rate: 24000   # Hz; CSM's audio codec (Mimi) works at 24 kHz, so every voice is output at this rate
+    max_audio_seconds: 12    # longest audio CSM may generate for ONE sentence (stops runaway generation)
+    speaker_id: "0"          # CSM speaker label used for both the reference clip and the new sentence (one stable voice)
+    seed: 42                 # fixed before every generation, so voices and styles are compared on equal terms
+    tags_enabled: false      # false = remove <sigh>-style tags before speaking (base CSM-1B is not trained on them)
+
+  # Benchmark (gpu/bench_gpu.py). A run setting, not a measurement: one warm-up turn is run first and discarded,
+  # then the whole bench conversation runs this many times (median and min-max are reported per turn).
+  bench:
+    repeats: 3
+    turns_file: "gpu/bench_turns.yaml"
+
+  # Where the agent writes its records.
+  logging:
+    log_dir: "results/logs"           # one JSON-lines log per session goes here
+    memory_file: "data/memories.json" # facts the agent remembers about the user between sessions
+
+  # Long-term memory of facts about the user (scripts/memory_manager.py, scripts/fact_extractor.py).
+  # The JSON file is logging.memory_file above; the Chroma store is vector_store_dir below.
+  memory:
+    top_k: 3               # most facts recalled per turn and handed to the reply prompt
+    w_similarity: 1.0      # recall score = w_similarity x similarity to what the user just said ...
+    w_importance: 0.0      # ... + w_importance x importance. similarity-only: RQ2 R2 (af7d65f) found +0.3 x importance hurt retrieval (MRR -0.102, 95% CI [-0.174, -0.037]); importance is still computed, stored and logged
+    base_importance: 0.3   # importance of a fact said calmly (or on a turn where the emotion model abstained)
+    spike_threshold: 0.6   # emotional intensity (1 - neutral probability) at or above this counts as a strong emotional moment
+    max_fact_words: 25     # an extracted fact longer than this many words is thrown away
+    backend: "chroma"                 # where facts live: "chroma" (MiniLM meaning match, step D4) or "json" (word overlap); if chroma fails to load, the agent warns and uses json
+    vector_store_dir: "vector_store"  # Chroma's folder, relative to Code/ (git-ignored); only used by the chroma backend
+    min_similarity: 0.15   # lowest cutoff with false recalls <= 10% on the tune pairs (scripts/choose_min_similarity.py, 2026-11-20); a fact less similar than this is never recalled (chroma only)
+
+  # Fine-tuning the speech emotion model on RAVDESS + CREMA-D (gpu/finetune_ser.py).
+  finetune:
+    manifest: "data/manifests/ser_4class.csv"   # combined manifest from gpu/build_ser_manifest.py
+    in_4class_only: true                         # use only rows with in_4class == True (neutral/happy/angry/sad; no fearful)
+    base_model: "superb/hubert-large-superb-er"  # pretrained model to start from; its own label order is kept
+    freeze_feature_encoder: true   # keep the convolutional front end fixed; only the transformer layers and head learn
+    lr: 2.0e-5                     # learning rate: how big each weight update is
+    weight_decay: 0.01             # small pull of the weights toward zero, against overfitting
+    warmup_ratio: 0.1              # first 10% of steps ramp the learning rate up from 0, then it falls linearly to 0
+    max_epochs: 10                 # most passes over the training clips
+    early_stop_patience: 3         # stop after this many epochs without a better validation macro-F1
+    class_weighted_loss: true      # rarer classes count more in the loss, so the model can't win by guessing the common one
+    batch_size: 4                  # clips per forward pass (each preset sets its own)
+    grad_accum: 1                  # forward passes added together before one weight update (effective batch = batch_size x grad_accum)
+    gradient_checkpointing: false  # recompute activations in the backward pass: less VRAM, about 30% slower
+    mixed_precision: false         # train in bf16/fp16 (from device.py) instead of float32: faster, less VRAM; GPU only
+    max_train_clips: null          # null = all training clips; a number = a random subset (smoke test)
+    max_val_clips: null            # null = all validation clips; a number = a random subset (smoke test)
+    max_steps: null                # null = no limit; a number = stop after this many weight updates (smoke test)
+    num_workers: 0                 # background processes that load + augment audio; 0 = load in the main process
+    augment:                       # applied to training clips only, never to validation or test
+      noise_snr_db: [15, 30]       # add white noise at a random signal-to-noise ratio in this range (dB)
+      speed: [0.9, 1.1]            # play faster/slower by a random factor (changes length and pitch together)
+      pitch_semitones: [-2, 2]     # shift the pitch by a random amount without changing the length
+      prob: 0.5                    # each of the three is applied independently with this probability
+    output_dir: "gpu/outputs/ser_finetune"  # one sub-folder per run; gitignored
+
+presets:
+  # Home PC, no GPU. Small models, cloud LLM, system voice. For checking that the pipeline runs end to end.
+  smoke_cpu:
+    device: cpu        # run every model on the CPU
+    dtype: float32     # full precision; the CPU has no fast half-precision math
+    asr:
+      model: "openai/whisper-tiny.en"  # smallest English Whisper: fast on a CPU, less accurate
+      beam_size: 1                     # greedy decoding (one guess at a time): fastest
+    ser:
+      model: "superb/wav2vec2-base-superb-er"  # speech emotion recognition model; small base model that runs on a CPU
+    llm:
+      backend: "gemini"  # use the Gemini cloud API (needs GEMINI_API_KEY in Code/.env), so no local model is loaded
+      model: null        # null = keep the model chain already set in scripts/response_generator.py
+      quantization: "none" # no compression; not used by the cloud backend
+    tts:
+      backend: "pyttsx3" # the operating system's built-in voice: offline, no GPU, not expressive
+    server:
+      turn_timeout_seconds: 300  # every model on the CPU: a turn can legitimately take minutes
+    finetune:
+      base_model: "superb/wav2vec2-base-superb-er"  # small model so the CPU smoke test is quick
+      batch_size: 2          # tiny batches on the CPU
+      max_train_clips: 16    # smoke test: 16 random training clips
+      max_val_clips: 8       # smoke test: 8 random validation clips
+      max_steps: 2           # smoke test: stop after 2 weight updates (only checks that the loop runs)
+      mixed_precision: false # the CPU trains in float32
+
+  # GPU machine with about 12 GB of VRAM (e.g. RTX 3060 12GB / RTX 4070).
+  # For now gpu_12gb, gpu_16gb and gpu_24gb share the same values; they will diverge once real VRAM use is measured.
+  gpu_12gb:
+    device: cuda       # run every model on the NVIDIA GPU; fails loudly if there is none (no silent CPU fallback)
+    dtype: auto        # auto = bfloat16 if the GPU supports it, else float16
+    asr:
+      model: "openai/whisper-large-v3-turbo"  # near large-v3 accuracy with a much smaller decoder, so it is fast
+      beam_size: 5                            # keep the 5 best guesses while decoding: more accurate, slightly slower
+    ser:
+      model: "superb/hubert-large-superb-er"  # speech emotion recognition model used by default on the GPU
+      candidates:                             # models compared in step 2 before one is kept
+        - "superb/hubert-large-superb-er"
+        - "superb/wav2vec2-base-superb-er"
+    llm:
+      backend: "qwen"     # run a Qwen model locally on the GPU instead of the cloud API
+      model: "Qwen/Qwen3-8B" # 8-billion-parameter Qwen3 chat model; about 6 GB of VRAM in 4 bits
+      quantization: "4bit" # load the model weights compressed to 4 bits (bitsandbytes) to fit in VRAM
+      top_p: 0.8          # Qwen3 model card's recommended non-thinking settings (with top_k 20); temperature stays 0.7
+      top_k: 20           # only sample from the 20 most likely next words
+    tts:
+      backend: "csm"                         # Sesame CSM text-to-speech: expressive, conversational voice
+      model: "sesame/csm-1b"                 # the 1-billion-parameter CSM checkpoint on Hugging Face
+      voice_refs_dir: "gpu/outputs/voice_refs" # reference clips that set the voice per speaking style; filled in step 8
+    finetune:
+      batch_size: 4                 # 4 clips per pass fits hubert-large in ~12 GB with checkpointing
+      grad_accum: 8                 # effective batch 32
+      gradient_checkpointing: true  # trade ~30% speed for the VRAM headroom a 12 GB card needs
+      mixed_precision: true         # bf16 if the GPU supports it, else fp16 (from device.py)
+      num_workers: 4                # load + augment audio in 4 background processes so the GPU isn't kept waiting
+
+  # GPU machine with about 16 GB of VRAM (e.g. RTX 4060 Ti 16GB / RTX 4080 / T4). Same values as gpu_12gb for now.
+  gpu_16gb:
+    device: cuda       # run every model on the NVIDIA GPU; fails loudly if there is none
+    dtype: auto        # bfloat16 if supported, else float16
+    asr:
+      model: "openai/whisper-large-v3-turbo"  # same as gpu_12gb
+      beam_size: 5                            # same as gpu_12gb
+    ser:
+      model: "superb/hubert-large-superb-er"  # same as gpu_12gb
+      candidates:                             # same as gpu_12gb; compared in step 2
+        - "superb/hubert-large-superb-er"
+        - "superb/wav2vec2-base-superb-er"
+    llm:
+      backend: "qwen"     # local Qwen on the GPU
+      model: "Qwen/Qwen3-8B" # same as gpu_12gb
+      quantization: "4bit" # 4-bit weights; may be relaxed later if VRAM allows
+      top_p: 0.8          # Qwen3 model card's recommended non-thinking settings (with top_k 20); temperature stays 0.7
+      top_k: 20           # same as gpu_12gb
+    tts:
+      backend: "csm"                         # Sesame CSM text-to-speech
+      model: "sesame/csm-1b"                 # same as gpu_12gb
+      voice_refs_dir: "gpu/outputs/voice_refs" # filled in step 8
+    finetune:
+      batch_size: 8           # 8 clips per pass fits hubert-large in ~16 GB without checkpointing
+      grad_accum: 4           # effective batch 32
+      mixed_precision: true   # bf16 if the GPU supports it, else fp16 (from device.py)
+      num_workers: 4          # load + augment audio in 4 background processes
+
+  # GPU machine with about 24 GB of VRAM (e.g. RTX 3090 / RTX 4090 / A5000). Same values as gpu_12gb for now.
+  gpu_24gb:
+    device: cuda       # run every model on the NVIDIA GPU; fails loudly if there is none
+    dtype: auto        # bfloat16 if supported, else float16
+    asr:
+      model: "openai/whisper-large-v3-turbo"  # same as gpu_12gb
+      beam_size: 5                            # same as gpu_12gb
+    ser:
+      model: "superb/hubert-large-superb-er"  # same as gpu_12gb
+      candidates:                             # same as gpu_12gb; compared in step 2
+        - "superb/hubert-large-superb-er"
+        - "superb/wav2vec2-base-superb-er"
+    llm:
+      backend: "qwen"     # local Qwen on the GPU
+      model: "Qwen/Qwen3-8B" # same as gpu_12gb
+      quantization: "4bit" # 4-bit weights; may be relaxed later if VRAM allows
+      top_p: 0.8          # Qwen3 model card's recommended non-thinking settings (with top_k 20); temperature stays 0.7
+      top_k: 20           # same as gpu_12gb
+    tts:
+      backend: "csm"                         # Sesame CSM text-to-speech
+      model: "sesame/csm-1b"                 # same as gpu_12gb
+      voice_refs_dir: "gpu/outputs/voice_refs" # filled in step 8
+    finetune:
+      batch_size: 16          # 16 clips per pass fits hubert-large in ~24 GB
+      grad_accum: 2           # effective batch 32
+      mixed_precision: true   # bf16 if the GPU supports it, else fp16 (from device.py)
+      num_workers: 4          # load + augment audio in 4 background processes

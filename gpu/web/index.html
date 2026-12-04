@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice Companion</title>
+  <meta name="description" content="Talk with an emotion-aware voice companion running on this computer.">
+  <!-- Fonts: Fraunces (headings) and Inter (body). Offline, the serif / system fallbacks in styles.css are used. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+
+  <!-- 1. Consent: nothing is recorded and the microphone is not requested until "Start talking" is clicked. -->
+  <main id="screen-consent" class="screen screen-center">
+    <section class="card consent-card" aria-labelledby="consent-title">
+      <h1 id="consent-title">Before we talk</h1>
+      <p class="lead">Here is what happens with your voice and your data while we talk.</p>
+      <ol class="points">
+        <li>
+          <h2>Your voice is heard</h2>
+          <p>The microphone listens one turn at a time, only while you are talking, and your words are turned into text.</p>
+        </li>
+        <li>
+          <h2>Some things are remembered</h2>
+          <p>Short facts you tell me, plus session logs, are stored on this computer only.</p>
+        </li>
+        <li>
+          <h2>You stay in control</h2>
+          <p>Say &ldquo;delete all my data&rdquo; at any time to remove the facts and logs stored about you.</p>
+        </li>
+        <li>
+          <h2>Safety comes first</h2>
+          <p>I am not a counsellor or a crisis service. If you are in danger or thinking about harming yourself, please contact a crisis line or emergency services.</p>
+        </li>
+      </ol>
+
+      <p id="user-error" class="inline-error" role="alert" hidden></p>
+
+      <label class="agree">
+        <input type="checkbox" id="agree">
+        <span>I understand and agree to start a conversation</span>
+      </label>
+
+      <div class="actions">
+        <button type="button" id="start" class="btn btn-primary" disabled>Start talking</button>
+        <button type="button" id="decline" class="btn btn-ghost">No thanks</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 2. Conversation -->
+  <div id="screen-talk" class="screen" hidden>
+    <header class="card topbar">
+      <div class="brand">
+        <span class="logo-dot" aria-hidden="true"></span>
+        <div>
+          <p class="brand-name">Voice Companion</p>
+          <p id="signed-in" class="muted small">Signed in as &hellip;</p>
+        </div>
+      </div>
+      <nav class="top-actions" aria-label="Your data">
+        <!-- enabled by app.js only when the server lists the feature in ready.features (an older server: disabled) -->
+        <button type="button" id="open-memories" class="btn btn-ghost" disabled title="Not available yet">What I remember</button>
+        <button type="button" id="open-delete-all" class="btn btn-ghost" disabled title="Not available yet">Delete all my data</button>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <!-- One card: circle + status on top, transcript in the middle (scrolls by itself), controls pinned at the bottom -->
+      <main class="card talk-card">
+        <section class="stage" aria-label="Conversation status">
+          <!-- data-mode (listening / thinking / speaking) is set on the circle by app.js; the label, bars and hint
+               below follow it with sibling selectors -->
+          <div id="orb" class="orb" data-mode="thinking" aria-hidden="true"></div>
+          <p id="status" class="status" aria-live="polite">Connecting</p>
+          <div class="bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <p id="hint" class="hint">One moment&hellip;</p>
+          <!-- app.js adds whether talking over me interrupts me (barge-in) and, if it is off, why -->
+          <p id="tip" class="tip muted small">For demos, use headphones and Chrome or Edge, so I don't hear my own voice.</p>
+        </section>
+
+        <section class="transcript-area" aria-labelledby="transcript-title">
+          <h2 id="transcript-title" class="card-title visually-hidden">Conversation</h2>
+          <div id="transcript" class="transcript" aria-live="polite">
+            <p id="transcript-empty" class="muted">Your conversation will appear here.</p>
+          </div>
+        </section>
+
+        <div class="controls">
+          <button type="button" id="mute" class="btn btn-icon" aria-pressed="false" aria-label="Mute microphone" title="Mute microphone">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+              <path class="icon-mic" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
+              <path class="icon-slash" d="M4.3 3.3 3 4.6l16.4 16.4 1.3-1.3z"/>
+            </svg>
+          </button>
+          <button type="button" id="stop-speaking" class="btn btn-ghost" disabled>Stop speaking</button>
+          <button type="button" id="end" class="btn btn-primary">End conversation</button>
+        </div>
+      </main>
+
+      <aside class="card panel" aria-labelledby="why-title">
+        <h2 id="why-title" class="card-title">Why did it answer this way?</h2>
+        <dl class="why">
+          <div class="why-row">
+            <dt>Strategy</dt>
+            <dd><span id="why-strategy" class="chip chip-empty">n/a</span></dd>
+          </div>
+          <div class="why-row">
+            <dt>Reason</dt>
+            <dd id="why-reason" class="why-reason">n/a</dd>
+          </div>
+          <div class="why-row">
+            <dt>Mood <span class="muted">(target: <span id="why-mood-target">n/a</span>)</span></dt>
+            <dd class="mood-bars">
+              <div class="mood-bar">
+                <span class="mood-name">Neutral</span>
+                <div class="meter mood" role="img" id="why-mood-neutral-meter" aria-label="Mood neutral: n/a"><span id="why-mood-neutral-fill"></span></div>
+                <span id="why-mood-neutral" class="meter-value">n/a</span>
+              </div>
+              <div class="mood-bar">
+                <span class="mood-name">Happy</span>
+                <div class="meter mood" role="img" id="why-mood-happy-meter" aria-label="Mood happy: n/a"><span id="why-mood-happy-fill"></span></div>
+                <span id="why-mood-happy" class="meter-value">n/a</span>
+              </div>
+              <div class="mood-bar">
+                <span class="mood-name">Angry</span>
+                <div class="meter mood" role="img" id="why-mood-angry-meter" aria-label="Mood angry: n/a"><span id="why-mood-angry-fill"></span></div>
+                <span id="why-mood-angry" class="meter-value">n/a</span>
+              </div>
+              <div class="mood-bar">
+                <span class="mood-name">Sad</span>
+                <div class="meter mood" role="img" id="why-mood-sad-meter" aria-label="Mood sad: n/a"><span id="why-mood-sad-fill"></span></div>
+                <span id="why-mood-sad" class="meter-value">n/a</span>
+              </div>
+            </dd>
+          </div>
+          <div class="why-row">
+            <dt>Emotion confidence</dt>
+            <dd>
+              <div class="meter confidence" role="img" id="why-conf-meter" aria-label="Emotion confidence: n/a"><span id="why-conf-fill"></span></div>
+              <span id="why-conf" class="meter-value">n/a</span>
+            </dd>
+          </div>
+          <div class="why-row">
+            <dt>Abstained</dt>
+            <dd id="why-abstained">n/a</dd>
+          </div>
+        </dl>
+        <h3 class="card-subtitle">Memories used</h3>
+        <ul id="why-memories" class="memories"><li class="muted">n/a</li></ul>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Step 8 dialogs. While one is open the microphone is paused (no audio reaches the server). -->
+  <dialog id="memories-dialog" class="dialog" aria-labelledby="memories-title">
+    <h2 id="memories-title" class="card-title">What I remember</h2>
+    <p class="mic-paused small">Mic paused while this is open.</p>
+    <p id="memories-status" class="muted" aria-live="polite">Loading&hellip;</p>
+    <ul id="memories-list" class="memories memory-page"></ul>
+    <p id="memories-note" class="muted small memory-note"></p>
+    <div class="actions"><button type="button" id="memories-close" class="btn btn-primary">Close</button></div>
+  </dialog>
+
+  <dialog id="delete-dialog" class="dialog" aria-labelledby="delete-title">
+    <h2 id="delete-title" class="card-title">Delete all my data?</h2>
+    <p class="lead">Delete everything I remember about you and your session logs? This ends the conversation.</p>
+    <p class="mic-paused small">Mic paused while this is open.</p>
+    <div class="actions">
+      <button type="button" id="delete-confirm" class="btn btn-primary">Delete everything</button>
+      <button type="button" id="delete-cancel" class="btn btn-ghost">Cancel</button>
+    </div>
+  </dialog>
+
+  <!-- Messages: declined, busy, connection lost, session ended, microphone problems -->
+  <main id="screen-notice" class="screen screen-center" hidden>
+    <section class="card notice-card" aria-labelledby="notice-title">
+      <h1 id="notice-title">&nbsp;</h1>
+      <p id="notice-text" class="lead"></p>
+      <div id="notice-actions" class="actions"></div>
+    </section>
+  </main>
+
+</body>
+</html>

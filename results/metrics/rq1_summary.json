@@ -1,0 +1,100 @@
+{
+  "n_runs": 1000,
+  "speakers": [
+    16,
+    17,
+    19,
+    20
+  ],
+  "conversations_per_speaker": {
+    "16": 271,
+    "17": 238,
+    "19": 236,
+    "20": 255
+  },
+  "react_switches": {
+    "mean": 4.548,
+    "ci_run": [
+      4.448975,
+      4.647
+    ],
+    "ci_speaker_cluster": [
+      3.836935166994106,
+      5.285132382892057
+    ]
+  },
+  "mood_switches": {
+    "mean": 1.41,
+    "ci_run": [
+      1.37,
+      1.449
+    ],
+    "ci_speaker_cluster": [
+      1.0510805500982319,
+      1.7820773930753564
+    ]
+  },
+  "react_spike": {
+    "mean": 0.924,
+    "ci_run": [
+      0.907,
+      0.94
+    ],
+    "ci_speaker_cluster": [
+      0.7632398753894081,
+      1.0
+    ]
+  },
+  "mood_spike": {
+    "mean": 0.029,
+    "ci_run": [
+      0.019,
+      0.04
+    ],
+    "ci_speaker_cluster": [
+      0.0,
+      0.08277830637488107
+    ]
+  },
+  "mood_detects": {
+    "mean": 0.993,
+    "ci_run": [
+      0.987,
+      0.998
+    ],
+    "ci_speaker_cluster": [
+      0.9781931464174455,
+      1.0
+    ]
+  },
+  "mood_recovers": {
+    "mean": 0.286,
+    "ci_run": [
+      0.258,
+      0.314
+    ],
+    "ci_speaker_cluster": [
+      0.03929273084479371,
+      0.5702891326021934
+    ]
+  },
+  "delay_turns": {
+    "mean": NaN,
+    "ci_run": [
+      NaN,
+      NaN
+    ],
+    "ci_speaker_cluster": [
+      NaN,
+      NaN
+    ]
+  },
+  "delay_turns_counts": {
+    "0.0": 477,
+    "1.0": 374,
+    "2.0": 131,
+    "3.0": 4,
+    "4.0": 7,
+    "NaN": 7
+  }
+}

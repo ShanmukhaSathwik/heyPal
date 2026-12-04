@@ -1,0 +1,25 @@
+# secrets
+.env
+*.key
+
+# environments and caches
+.venv/
+.venv312/
+.venv_gpu/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+
+# audio and personal recordings (public datasets are downloaded separately, see README)
+data/raw/
+data/my_voice*/
+data/mic_check*/
+data/silence_gate/
+*.wav
+
+# large or generated output
+vector_store/
+gpu/outputs/
+data/consent.json
+results/logs/
